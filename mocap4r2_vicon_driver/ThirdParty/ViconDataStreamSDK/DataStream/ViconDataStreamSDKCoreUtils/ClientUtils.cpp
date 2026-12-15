@@ -199,21 +199,20 @@ namespace ClientUtils
   {
     asio::io_context IOContext;
     std::error_code Error;
-    asio::ip::address_v4 Address = asio::ip::address_v4::from_string(i_MulticastIPAddress, Error);
+    // from_string, resolver::query and resolver::iterator were all removed in Asio 1.30.
+    asio::ip::address_v4 Address = asio::ip::make_address_v4(i_MulticastIPAddress, Error);
     if (Error)
     {
       asio::ip::tcp::resolver Resolver(IOContext);
-      asio::ip::tcp::resolver::query Query(i_MulticastIPAddress, "");
-
-      asio::ip::tcp::resolver::iterator It = Resolver.resolve(Query, Error);
-      asio::ip::tcp::resolver::iterator End;
+      const asio::ip::tcp::resolver::results_type Results =
+        Resolver.resolve(i_MulticastIPAddress, "", Error);
 
       if (!Error)
       {
-        for (; It != End; ++It)
+        for (const asio::ip::tcp::resolver::results_type::value_type & Entry : Results)
         {
           Error = std::error_code();
-          asio::ip::tcp::endpoint EndPoint(*It);
+          const asio::ip::tcp::endpoint EndPoint = Entry.endpoint();
 
           // Currently we only handle IPv4
           if (EndPoint.address().is_v4())
@@ -229,7 +228,7 @@ namespace ClientUtils
       }
     }
 
-    return (Address.is_multicast() || (Address.to_ulong() == 0xFFFFFFFF));
+    return (Address.is_multicast() || (Address.to_uint() == 0xFFFFFFFF));
   }
 
 

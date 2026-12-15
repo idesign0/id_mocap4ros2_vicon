@@ -98,7 +98,7 @@ void VCGStreamAsyncReaderWriter::OnBufferHeaderRead(const std::error_code i_Erro
   }
 
   i_rBuffer.SetLength(i_rBuffer.Length() + BlockLength);
-  asio::mutable_buffers_1 AsioBuffer(asio::buffer(i_rBuffer.Raw() + i_rBuffer.Offset(), BlockLength));
+  asio::mutable_buffer AsioBuffer(asio::buffer(i_rBuffer.Raw() + i_rBuffer.Offset(), BlockLength));
   i_rBuffer.SetOffset(0);
   asio::async_read(i_rSocket, AsioBuffer, std::bind(&VCGStreamAsyncReaderWriter::OnBufferBodyRead, ph::_1, ph::_2, i_Handler));
 }

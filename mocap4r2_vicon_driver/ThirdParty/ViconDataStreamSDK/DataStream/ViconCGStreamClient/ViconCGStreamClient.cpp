@@ -358,11 +358,11 @@ bool VViconCGStreamClient::Connect(const std::string& i_rHost, unsigned short i_
   const std::string Adapter = AtPos == std::string::npos ? "" : i_rHost.substr(AtPos + 1);
 
   asio::ip::tcp::resolver Resolver(m_IOContext);
-  asio::ip::tcp::resolver::query Query(Host, "");
 
   std::error_code Error;
-  asio::ip::tcp::resolver::iterator It = Resolver.resolve(Query, Error);
-  asio::ip::tcp::resolver::iterator End;
+  // resolver::query and resolver::iterator were deprecated in Asio 1.12 and removed in 1.30;
+  // resolve() now takes the host and service directly and returns a results_type range.
+  const asio::ip::tcp::resolver::results_type Results = Resolver.resolve(Host, "", Error);
 
   if (Error)
   {
@@ -370,10 +370,10 @@ bool VViconCGStreamClient::Connect(const std::string& i_rHost, unsigned short i_
     return false;
   }
 
-  for (; It != End; ++It)
+  for (const asio::ip::tcp::resolver::results_type::value_type & Entry : Results)
   {
     Error = std::error_code();
-    asio::ip::tcp::endpoint EndPoint(*It);
+    asio::ip::tcp::endpoint EndPoint = Entry.endpoint();
 
     // Currently we only handle IPv4
     // This has to be explicitly handled, otherwise the socket can bind to a v6 endpoint and then fail
@@ -398,7 +398,8 @@ bool VViconCGStreamClient::Connect(const std::string& i_rHost, unsigned short i_
     if (!Error && !Adapter.empty())
     {
       asio::ip::address_v4 AdapterAddress;
-      AdapterAddress.from_string(Adapter, Error);
+      // address_v4::from_string was removed in Asio 1.30; make_address_v4 replaces it.
+      AdapterAddress = asio::ip::make_address_v4(Adapter, Error);
       if (!Error)
       {
         const asio::ip::tcp::endpoint AdapterEndPoint(AdapterAddress, 0);
@@ -474,7 +475,7 @@ void VViconCGStreamClient::ReceiveMulticastData(std::string i_MulticastIPAddress
     Disconnect();
   }
 
-  if (!MulticastAddress.is_multicast() && (MulticastAddress.to_ulong() != 0xFFFFFFFF))
+  if (!MulticastAddress.is_multicast() && (MulticastAddress.to_uint() != 0xFFFFFFFF))
   {
     OnDisconnect();
     return;
@@ -648,8 +649,8 @@ void VViconCGStreamClient::SetServerToTransmitMulticast(std::string i_MulticastI
     asio::ip::address_v4 MulticastAddress = FirstV4AddressFromString(i_MulticastIPAddress);
     asio::ip::address_v4 ServerAddress = FirstV4AddressFromString(i_ServerIPAddress);
 
-    RequestMulticast.m_MulticastIpAddress = static_cast<ViconCGStreamType::UInt32>(MulticastAddress.to_ulong());
-    RequestMulticast.m_SourceIpAddress = static_cast<ViconCGStreamType::UInt32>(ServerAddress.to_ulong());
+    RequestMulticast.m_MulticastIpAddress = static_cast<ViconCGStreamType::UInt32>(MulticastAddress.to_uint());
+    RequestMulticast.m_SourceIpAddress = static_cast<ViconCGStreamType::UInt32>(ServerAddress.to_uint());
     RequestMulticast.m_Port = i_Port;
 
     Objects.Write(RequestMulticast);
@@ -1713,24 +1714,21 @@ void VViconCGStreamClient::TimingLogFunction(const unsigned int i_FrameNumber, c
 asio::ip::address_v4 VViconCGStreamClient::FirstV4AddressFromString(const std::string& i_rAddress)
 {
   std::error_code Error;
-  asio::ip::address_v4 Address = asio::ip::address_v4::from_string(i_rAddress, Error);
+  asio::ip::address_v4 Address = asio::ip::make_address_v4(i_rAddress, Error);
   if (!Error)
   {
     return Address;
   }
 
   asio::ip::tcp::resolver Resolver(m_IOContext);
-  asio::ip::tcp::resolver::query Query(i_rAddress, "");
-
-  asio::ip::tcp::resolver::iterator It = Resolver.resolve(Query, Error);
-  asio::ip::tcp::resolver::iterator End;
+  const asio::ip::tcp::resolver::results_type Results = Resolver.resolve(i_rAddress, "", Error);
 
   if (!Error)
   {
-    for (; It != End; ++It)
+    for (const asio::ip::tcp::resolver::results_type::value_type & Entry : Results)
     {
       Error = std::error_code();
-      asio::ip::tcp::endpoint EndPoint(*It);
+      const asio::ip::tcp::endpoint EndPoint = Entry.endpoint();
 
       // Currently we only handle IPv4
       if (EndPoint.address().is_v4())
